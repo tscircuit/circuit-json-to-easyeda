@@ -11,12 +11,12 @@ import {
   EasyEdaRectangle,
   type EasyEdaShape,
   EasyEdaSchematicText,
-  EasyEdaWire,
 } from "easyedats/lib/index"
 import { toEasyEdaLength, toEasyEdaPoint } from "../coordinates"
 import { createEasyEdaSchematicDocument } from "../easyeda-document"
 import { toEasyEdaShapeId } from "../element-id"
 import type { CircuitJsonToEasyEdaDiagnostic } from "../types"
+import { createSchematicTraceShapes } from "./create-schematic-trace-shapes"
 
 interface SchematicConversionMaps {
   sourceComponentById: Map<string, SourceComponentElement>
@@ -221,23 +221,6 @@ function createComponentLibrary(params: {
   return library
 }
 
-function getOrderedTracePoints(
-  edges: Array<{ from: Point; to: Point }>,
-): Point[] {
-  const firstEdge = edges[0]
-  if (!firstEdge) return []
-  const points = [firstEdge.from, firstEdge.to]
-  for (const edge of edges.slice(1)) {
-    const previous = points.at(-1)
-    if (previous?.x === edge.from.x && previous.y === edge.from.y) {
-      points.push(edge.to)
-    } else {
-      points.push(edge.from, edge.to)
-    }
-  }
-  return points
-}
-
 function createSchematicMaps(
   circuitJson: CircuitJson,
 ): SchematicConversionMaps {
@@ -293,31 +276,8 @@ export function convertSchematicCircuitJson(params: {
   for (const schematicTrace of params.circuitJson.filter(
     (element) => element.type === "schematic_trace",
   )) {
-    const points = getOrderedTracePoints(schematicTrace.edges).map(
-      toEasyEdaPoint,
-    )
-    if (points.length < 2) {
-      params.diagnostics.push({
-        code: "invalid-geometry",
-        severity: "warning",
-        message:
-          "A schematic trace did not contain at least two connected points.",
-        circuitElementType: schematicTrace.type,
-        circuitElementId: schematicTrace.schematic_trace_id,
-      })
-      continue
-    }
     shapes.push(
-      new EasyEdaWire({
-        fields: [
-          points.map((point) => `${point.x} ${point.y}`).join(" "),
-          "#008800",
-          "1",
-          "0",
-          "none",
-          toEasyEdaShapeId(schematicTrace.schematic_trace_id),
-        ],
-      }),
+      ...createSchematicTraceShapes(schematicTrace, params.diagnostics),
     )
   }
   return createEasyEdaSchematicDocument({ title: params.title, shapes })
